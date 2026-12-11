@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname, sep } from 'node:path';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const dist = resolve(root, 'dist');
+const dist = resolve(root, 'dist-standalone');
 let html = await readFile(resolve(dist, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g)];
 const styles = [...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"[^>]*>/g)];
@@ -20,7 +20,7 @@ async function readAsset(url) {
 
 const scriptUrl = scripts[0][1];
 const script = await readAsset(scriptUrl);
-const css = await readAsset(styles[0][1]);
+let css = await readAsset(styles[0][1]);
 const favicon = await readFile(resolve(root, 'public/favicon.svg'), 'utf8');
 const imageDirectory = dirname(resolve(dist, scriptUrl.replace(/^\//, '')));
 const images = (await readdir(imageDirectory)).filter(name => name.endsWith('.webp'));
@@ -29,6 +29,10 @@ const embeddedImages = await Promise.all(images.map(async name => {
   return [name, `data:image/webp;base64,${data.toString('base64')}`];
 }));
 const offlineScript = embeddedImages.reduce((source, [name, data]) => source.replaceAll(name, data), script);
+for (const url of new Set([...css.matchAll(/url\(["']?([^"'()]+\.woff)["']?\)/g)].map(match => match[1]))) {
+  const font = await readFile(resolve(imageDirectory, url));
+  css = css.replaceAll(url, `data:font/woff;base64,${font.toString('base64')}`);
+}
 
 // Inline modules run from file:// too, as long as they have no external imports.
 // Keep script parsing safe if future copy contains an HTML closing tag.

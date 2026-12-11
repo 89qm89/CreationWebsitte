@@ -1,7 +1,7 @@
 import './style.css';
 import { CREATURES, STORAGE_KEY, SIGN_IN_REWARD, initialState, normalizeState, drawCreature, feedCreature, equipOutfit, signIn, localDate } from './state.js';
 import { CHRONICLE, DISTRICTS, OUTFIT_PRICE, TOWN } from './chronicle.js';
-import { creatureArt, icon, machineArt } from './art.js';
+import { icon } from './art.js';
 
 const $ = (selector) => document.querySelector(selector);
 const byId = Object.fromEntries(CREATURES.map(creature => [creature.id, creature]));
@@ -34,11 +34,12 @@ let confettiTimer;
 let lastFocus;
 let modalView;
 let audio;
+let machine;
 
 function residentArt(id, outfitId, className = '', loading = 'lazy') {
   const outfit = CHRONICLE[id].outfits.find(item => item.id === outfitId);
-  if (!outfit) return creatureArt(id, className);
-  return `<img class="resident-art ${className}" src="${asset(outfit.image)}" alt="" width="376" height="376" loading="${loading}" decoding="async" draggable="false">`;
+  const image = outfit?.image || `${id}-base.webp`;
+  return `<img class="resident-art ${className}" src="${asset(image)}" alt="" width="448" height="448" loading="${loading}" decoding="async" draggable="false">`;
 }
 
 $('#app').innerHTML = `
@@ -50,7 +51,7 @@ $('#app').innerHTML = `
         <span>奇物扭蛋社<small>ODD LITTLE CLUB</small></span>
       </a>
       <nav class="main-nav" aria-label="主导航">
-        <a href="#lab" data-nav="lab" aria-current="location">扭蛋机</a>
+        <a href="#lab" data-nav="lab" aria-current="location">扭蛋广场</a>
         <a href="#collection" data-nav="collection">角色图鉴 <span class="nav-count" data-owned-count>1</span></a>
         <a href="#town" data-nav="town">奇物镇</a>
       </nav>
@@ -63,26 +64,36 @@ $('#app').innerHTML = `
   </header>
 
   <main>
-    <section class="hero section-wrap" id="lab" aria-labelledby="hero-title">
+    <section class="hero" id="lab" aria-labelledby="hero-title">
       <picture class="hero-landscape">
         <source media="(max-width: 700px)" srcset="${asset('town-small.webp')}">
         <img src="${asset('town.webp')}" alt="" fetchpriority="high" decoding="async">
       </picture>
-      <div class="hero-copy">
-        <a class="hero-story-link" href="#town">${icon('mail')} 奇物镇来信</a>
-        <h1 id="hero-title">奇物镇的<br>第十三声钟<span aria-hidden="true">。</span></h1>
-        <p>钟楼多响了一声，八封没写地址的信落进了扭蛋机。来摇一摇，看看是谁在等你。</p>
-        <div class="hero-actions">
-          <button class="button button-gold" data-action="draw">扭一个小快乐 ${icon('arrow')}</button>
-          <a class="hero-text-link" href="#collection">认识镇上的伙伴 ${icon('diagonal')}</a>
+      <div class="hero-frame section-wrap">
+        <div class="hero-copy">
+          <a class="hero-story-link" href="#town">${icon('mail')} 奇物镇来信</a>
+          <h1 id="hero-title"><span>奇物镇的</span><strong>第十三声钟</strong></h1>
+          <p>钟楼多响了一声，八封没写地址的信落进了扭蛋机。转动机关，看看今晚是谁在等你。</p>
+          <div class="hero-actions">
+            <button class="button button-gold" data-action="draw">转动扭蛋机 ${icon('arrow')}</button>
+            <a class="hero-text-link" href="#collection">认识镇上的伙伴 ${icon('diagonal')}</a>
+          </div>
         </div>
-      </div>
-      <div class="machine-stage">
-        <div class="machine-orbit" aria-hidden="true"></div>
-        <button class="machine-turn" data-action="draw" aria-label="转动扭蛋机">${machineArt()}</button>
-        <div class="stage-bottom">
-          <p class="machine-status" aria-live="polite">免费扭蛋 · 每次获得 10 快乐</p>
-          <button class="machine-help" data-action="how">怎么玩 ${icon('diagonal')}</button>
+        <div class="machine-stage">
+          <div class="machine-orbit" aria-hidden="true"></div>
+          <div class="machine-view">
+            <button class="machine-turn" data-action="draw" aria-label="点击扭蛋机抽取" aria-describedby="machine-instructions">
+              <img class="machine-fallback" src="${asset('machine-showcase.webp')}" alt="" width="782" height="866" decoding="async" draggable="false">
+              <canvas class="machine-canvas" aria-hidden="true"></canvas>
+            </button>
+          </div>
+          <div class="stage-bottom">
+            <p class="machine-status" id="machine-instructions" aria-live="polite">免费扭蛋 · 每次获得 10 快乐</p>
+            <div class="stage-controls">
+              <button class="machine-reset" aria-label="重置扭蛋机视角，可用左右方向键旋转">${icon('refresh')} <span>重置视角</span></button>
+              <button class="machine-help" data-action="how">怎么玩 ${icon('diagonal')}</button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -216,7 +227,7 @@ function creatureCard(creature) {
   const entry = state.owned[creature.id];
   const story = CHRONICLE[creature.id];
   const name = entry?.nickname || creature.name;
-  return `<button class="creature-card ${entry ? 'is-owned' : 'is-missing'}" data-creature="${creature.id}" style="--card-bg:${creature.bg}" aria-label="查看${escape(name)}的档案，${entry ? '已结识' : '待邂逅'}">
+  return `<button class="creature-card ${entry ? 'is-owned' : 'is-missing'}" data-creature="${creature.id}" style="--scene-tint:${creature.color}" aria-label="查看${escape(name)}的档案，${entry ? '已结识' : '待邂逅'}">
     <span class="art-stage">
       <span class="card-district">${districtById[story.district].name}</span>
       ${residentArt(creature.id, entry ? entry.outfit : story.outfits[0].id)}
@@ -302,6 +313,7 @@ async function spin() {
   drawButtons.forEach(button => { button.disabled = true; });
   const stage = $('.machine-stage');
   stage.classList.add('is-spinning');
+  machine?.turn();
   $('.machine-status').textContent = '扭蛋正在滚出来…';
   const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (innerWidth <= 700) stage.scrollIntoView({ behavior: motion ? 'smooth' : 'instant', block: 'center' });
@@ -310,6 +322,7 @@ async function spin() {
 
   const { creature, isNew } = await updateSave(drawCreature);
   refresh();
+  machine?.finish();
   stage.classList.remove('is-spinning');
   $('.machine-status').textContent = '免费扭蛋 · 每次获得 10 快乐';
   drawButtons.forEach(button => { button.disabled = false; });
@@ -483,7 +496,7 @@ function openPrologue() {
 function openHelp() {
   openModal(`<div class="compact-modal help-content"><h2 id="modal-title">怎么玩</h2>
     <ul>
-      <li>免费扭蛋，每次可以遇见一位伙伴并获得 10 快乐。重复遇见会增加收藏数量。</li>
+      <li>点击扭蛋机免费抽取，每次获得 10 快乐。也可以横向拖动机器，查看不同角度。</li>
       <li>点进角色图鉴就能读故事、预览服装。结识伙伴时会收到第一套专属服装。</li>
       <li>每天签到可领 ${SIGN_IN_REWARD} 快乐，用来投喂或解锁衣橱里的另一套衣服。</li>
     </ul>
@@ -643,3 +656,17 @@ window.addEventListener('resize', queueNavigationUpdate);
 refresh();
 updateNavigation();
 if (!storageAvailable) toast('浏览器未允许保存，刷新后进度可能丢失。');
+
+async function prepareScene() {
+  const stage = $('.machine-stage');
+  try {
+    const { mountMachine, setupTownPerspective } = await import('./machine-scene.js');
+    machine = mountMachine(stage);
+    setupTownPerspective($('#lab'));
+    if (spinning) machine?.turn();
+  } catch {
+    // The same button remains playable with the pre-rendered image.
+  }
+}
+
+requestAnimationFrame(() => requestAnimationFrame(prepareScene));
