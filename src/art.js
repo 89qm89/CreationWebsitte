@@ -22,6 +22,7 @@ export const icon = (name, className = '') => {
     pin: '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
     mail: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>',
     sunset: '<path d="M3 17h18m-15-4a6 6 0 0 1 12 0M12 3v2M4 6l2 2m12 0 2-2M6 21h12"/>',
+    moon: '<path d="M20.3 15.3a8.7 8.7 0 0 1-11.6-11.6A8.8 8.8 0 1 0 20.3 15.3ZM17 4v6m-3-3h6"/>',
     orbit: '<circle cx="12" cy="12" r="4"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-33 12 12)"/>',
     compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-3 6-5 2 3-6 5-2Z"/>',
   };

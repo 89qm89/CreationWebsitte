@@ -21,23 +21,23 @@ function canWalk(x, z, scene) {
   );
 }
 
-export function mountDistrict(view, id, onFallback) {
+export function mountDistrict(view, id, onFallback, stone) {
   const viewport = view.querySelector('.district-viewport');
   const canvas = view.querySelector('.district-canvas');
   const context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'low-power' });
   if (!context) return null;
 
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, powerPreference: 'low-power' });
-  const shadows = !matchMedia('(pointer: coarse)').matches;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, shadows ? 1.45 : 1.25));
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, coarse ? 1.16 : 1.4));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = .98;
-  renderer.shadowMap.enabled = shadows;
+  renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   let world;
   try {
-    world = createDistrict(id, shadows);
+    world = createDistrict(id, coarse ? 768 : 1536, stone);
   } catch (error) {
     renderer.dispose();
     renderer.forceContextLoss();
@@ -46,7 +46,7 @@ export function mountDistrict(view, id, onFallback) {
 
   const smallScreen = matchMedia('(max-width: 700px)');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const camera = new THREE.PerspectiveCamera(smallScreen.matches ? 65 : 54, 1, .065, 93);
+  const camera = new THREE.PerspectiveCamera(smallScreen.matches ? 65 : 53, 1, .065, 181);
   const controls = new AbortController();
   const keys = new Set();
   const pointers = new Map();
@@ -109,9 +109,9 @@ export function mountDistrict(view, id, onFallback) {
       needsDraw = true;
     }
 
-    const waterIsMoving = world.animate && !reducedMotion.matches;
-    idleTime += seconds;
-    if (waterIsMoving && idleTime >= 1 / 26) {
+    const sceneIsMoving = world.animate && !reducedMotion.matches;
+    if (sceneIsMoving) idleTime += seconds;
+    if (sceneIsMoving && idleTime >= 1 / 24) {
       waterTime += idleTime;
       idleTime = 0;
       world.animate(waterTime);
@@ -124,7 +124,7 @@ export function mountDistrict(view, id, onFallback) {
       renderer.render(world.scene, camera);
       needsDraw = false;
     }
-    if (input.size || waterIsMoving) queueDraw();
+    if (input.size || sceneIsMoving) queueDraw();
     else previousTime = 0;
   }
 
@@ -132,7 +132,7 @@ export function mountDistrict(view, id, onFallback) {
     const { width, height } = viewport.getBoundingClientRect();
     if (width < 1 || height < 1 || dead) return;
     camera.aspect = width / height;
-    camera.fov = smallScreen.matches ? 65 : 54;
+    camera.fov = smallScreen.matches ? 65 : 53;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     refreshView();

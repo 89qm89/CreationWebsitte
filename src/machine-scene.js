@@ -8,6 +8,11 @@ const SHOWCASE_DURATION = 2050;
 const TURN_TIME = 1380;
 const clamp = THREE.MathUtils.clamp;
 const smooth = (value) => value * value * (3 - 2 * value);
+const lightPalettes = [
+  { colors: ['#ffe0ab', '#93d9ff', '#a095ff', '#a5dffc'], levels: [2.55, 1.82, 2.04, 2.4, .86, .72] },
+  { colors: ['#ffd2a4', '#b4b5f3', '#ffc48a', '#ffd1a0'], levels: [2.72, 1.37, 1.75, 3.2, .72, .63] },
+  { colors: ['#ffd0a4', '#91b6ff', '#7299f9', '#f5c98c'], levels: [1.15, 1.80, 2.45, 5.2, .49, .45] },
+].map(({ colors, levels }) => ({ colors: colors.map(color => new THREE.Color(color)), levels }));
 
 function addLighting(scene, renderer) {
   const studio = new RoomEnvironment();
@@ -29,15 +34,19 @@ function addLighting(scene, renderer) {
   chamberLight.position.set(0, 3.35, .53);
   scene.add(chamberLight);
 
-  return (theme) => {
-    const isSunset = theme === 'sunset';
-    const colors = isSunset ? ['#ffd2a4', '#b4b5f3', '#ffc48a'] : ['#ffe0ab', '#93d9ff', '#a095ff'];
-    const intensities = isSunset ? [2.72, 1.37, 1.75] : [2.55, 1.82, 2.04];
-    hemisphere.intensity = isSunset ? .72 : .86;
-    lights.forEach((light, index) => {
-      light.color.set(colors[index]);
-      light.intensity = intensities[index];
+  const spotlights = [...lights, chamberLight];
+  return (time) => {
+    const first = Math.min(Math.floor(time), lightPalettes.length - 2);
+    const from = lightPalettes[first];
+    const to = lightPalettes[first + 1];
+    const progress = time - first;
+    const level = index => THREE.MathUtils.lerp(from.levels[index], to.levels[index], progress);
+    spotlights.forEach((light, index) => {
+      light.color.lerpColors(from.colors[index], to.colors[index], progress);
+      light.intensity = level(index);
     });
+    hemisphere.intensity = level(4);
+    scene.environmentIntensity = level(5);
   };
 }
 
@@ -90,7 +99,7 @@ function addShadow(scene) {
   scene.add(shadow);
 }
 
-export function mountMachine(stage, theme) {
+export function mountMachine(stage, lightingTime) {
   const canvas = stage.querySelector('.machine-canvas');
   const surface = stage.querySelector('.machine-view');
   const button = stage.querySelector('.machine-turn');
@@ -113,11 +122,13 @@ export function mountMachine(stage, theme) {
   camera.position.set(0, 3.4, 12.65);
   camera.lookAt(0, 2.59, 0);
   const applyLighting = addLighting(scene, renderer);
-  applyLighting(theme);
+  applyLighting(lightingTime);
   addShadow(scene);
 
   const { model, capsules, handle, prize, crystal } = createMachine();
   const glow = addChamberGlow(model);
+  let glowAtRest = .21 + .29 * lightingTime / 2;
+  glow.flare.value = glowAtRest;
   model.rotation.y = HOME_ANGLE;
   scene.add(model);
 
@@ -171,7 +182,7 @@ export function mountMachine(stage, theme) {
       model.rotation.z = Math.sin(progress * 30) * .018 * energy;
       handle.rotation.z = -smooth(progress) * Math.PI * 2;
       crystal.rotation.y = progress * Math.PI;
-      glow.flare.value = .21 + energy * .72;
+      glow.flare.value = glowAtRest + energy * .62;
       capsules.forEach(({ mesh, origin, rotation }, index) => {
         const phase = progress * Math.PI * 6 + index * 1.12;
         mesh.position.set(
@@ -315,8 +326,10 @@ export function mountMachine(stage, theme) {
   render(performance.now());
   stage.classList.add('machine-3d');
   return {
-    setLighting(theme) {
-      applyLighting(theme);
+    setLighting(time) {
+      applyLighting(time);
+      glowAtRest = .21 + .29 * time / 2;
+      if (turnStart === null) glow.flare.value = glowAtRest;
       requestFrame();
     },
     turn() {
@@ -330,7 +343,7 @@ export function mountMachine(stage, theme) {
       model.rotation.z = 0;
       handle.rotation.z = 0;
       prize.visible = false;
-      glow.flare.value = .21;
+      glow.flare.value = glowAtRest;
       capsules.forEach(({ mesh, origin, rotation }) => {
         mesh.position.copy(origin);
         mesh.rotation.copy(rotation);

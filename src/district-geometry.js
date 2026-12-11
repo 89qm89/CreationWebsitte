@@ -3,6 +3,50 @@ import * as THREE from 'three';
 const halfPi = Math.PI / 2;
 const vectors = (...coordinates) => coordinates.map(([x, y]) => new THREE.Vector2(x, y));
 
+export function weatheredStone(image) {
+  if (!image) return null;
+  const map = new THREE.Texture(image);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+  return map;
+}
+
+function stoneCoordinates(shader) {
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
+    varying vec3 vStonePosition;
+    varying vec3 vStoneNormal;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+    vec4 stonePoint = vec4(position, 1.0);
+    vec3 stoneNormal = normal;
+    #ifdef USE_INSTANCING
+      stonePoint = instanceMatrix * stonePoint;
+      mat3 frame = mat3(instanceMatrix);
+      stoneNormal = frame * (stoneNormal / vec3(dot(frame[0], frame[0]), dot(frame[1], frame[1]), dot(frame[2], frame[2])));
+    #endif
+    vStonePosition = (modelMatrix * stonePoint).xyz;
+    vStoneNormal = mat3(modelMatrix) * stoneNormal;`);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+    varying vec3 vStonePosition;
+    varying vec3 vStoneNormal;`).replace('#include <map_fragment>', `
+    vec3 weights = pow(abs(normalize(vStoneNormal)), vec3(4.0));
+    weights /= max(dot(weights, vec3(1.0)), 0.0001);
+    vec3 stone = vStonePosition * 0.72;
+    vec3 grain = weights.x * texture2D(map, stone.zy).rgb
+      + weights.y * texture2D(map, stone.xz).rgb
+      + weights.z * texture2D(map, stone.xy).rgb;
+    diffuseColor.rgb *= mix(vec3(0.53), grain, 0.82) * 1.50;`);
+}
+
+export function stoneMaterial(color, map, options) {
+  const surface = material(color, options);
+  if (map) {
+    surface.map = map;
+    surface.onBeforeCompile = stoneCoordinates;
+  }
+  return surface;
+}
+
 const boxGeometry = new THREE.BoxGeometry();
 const ballGeometry = new THREE.IcosahedronGeometry(1, 1);
 const roundGeometry = new THREE.SphereGeometry(1, 12, 8);
@@ -95,20 +139,6 @@ export function createBuilder(scene) {
   };
 }
 
-export function tiles(b, mats, random, bounds, step = .83, height = .012) {
-  const [x1, x2, z1, z2] = bounds;
-  const columns = Math.ceil((x2 - x1) / step);
-  const rows = Math.ceil((z2 - z1) / step);
-  const w = (x2 - x1) / columns;
-  const d = (z2 - z1) / rows;
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < columns; col++) {
-      b.box(mats[Math.floor(random() * mats.length)], x1 + (col + .5) * w, height + (random() - .5) * .022,
-        z1 + (row + .5) * d, w - .023, .071, d - .024, (random() - .5) * .014, false);
-    }
-  }
-}
-
 export function windowArch(b, palette, x, y, z, w, h, yaw = 0, glass = palette.glass) {
   const side = Math.cos(yaw);
   const turn = Math.sin(yaw);
@@ -118,61 +148,6 @@ export function windowArch(b, palette, x, y, z, w, h, yaw = 0, glass = palette.g
   b.box(palette.trim, x + turn * .044, y - h * .015, z + side * .044, w * .92, .048, .037, yaw, false);
   b.box(palette.trim, x + turn * .052, y + h * .03, z + side * .052, .047, h, .049, yaw, false);
   b.box(palette.trim, x + turn * .03, y - h * .51, z + side * .03, w * 1.23, .12, .21, yaw);
-}
-
-export function gabledHouse(b, palette, { x, z, w, h, d, yaw = 0, wall = palette.wall, roof = palette.roof, windows = true }) {
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  const local = (u, v) => [x + u * c + v * s, z - u * s + v * c];
-  const block = (mat, u, y, v, width, height, depth) => {
-    const [px, pz] = local(u, v);
-    b.box(mat, px, y, pz, width, height, depth, yaw);
-  };
-  block(palette.foundation, 0, .15, 0, w * 1.045, .3, d * 1.045);
-  block(wall, 0, h / 2 + .19, 0, w, h, d);
-  const top = h + .19;
-  const ridge = w * .32;
-  b.roof(roof, x, top, z, w + .42, ridge, d + .37, yaw);
-  block(palette.trim, 0, top, 0, w + .49, .13, d + .46);
-  block(palette.ridge, 0, top + ridge, 0, .13, .10, d + .43);
-  const pitch = Math.atan2(ridge, (w + .42) / 2);
-  const plankLength = Math.hypot(ridge, (w + .42) / 2) * 1.03;
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < Math.ceil(d * 2.5); i++) {
-      const v = -d / 2 + i * .4;
-      const [px, pz] = local(side * w * .25, v);
-      const rotation = new THREE.Euler(0, yaw, -side * pitch, 'YXZ');
-      b.shape(boxGeometry, palette.ridge, [px, top + ridge * .49 + .045, pz], [plankLength, .046, .075], rotation.toArray());
-    }
-  }
-  for (const u of [-.48, .48]) {
-    block(palette.trim, u * w, h / 2 + .22, d / 2 + .025, .13, h, .115);
-    block(palette.trim, u * w, h / 2 + .22, -d / 2 - .025, .13, h, .115);
-  }
-  block(palette.trim, 0, top - .21, d / 2 + .027, w, .105, .13);
-  block(palette.foundation, 0, .24, d / 2 + .035, w, .13, .13);
-  if (h > 2.6) block(palette.trim, 0, h * .57, d / 2 + .031, w, .094, .12);
-  if (windows) {
-    const units = w > 3.8 ? [-.31, .31] : [0];
-    for (const u of units) {
-      const [px, pz] = local(u * w, d / 2 + .076);
-      windowArch(b, palette, px, h * .7, pz, Math.min(.83, w * .3), .86, yaw);
-    }
-  }
-  const [doorX, doorZ] = local(0, d / 2 + .092);
-  windowArch(b, palette, doorX, .71, doorZ, Math.min(w * .36, .95), .98, yaw, palette.door);
-  const [chimneyX, chimneyZ] = local(-w * .29, -d * .18);
-  b.box(palette.foundation, chimneyX, top + ridge * .73, chimneyZ, .35, .82, .35, yaw);
-  b.box(palette.trim, chimneyX, top + ridge * .73 + .42, chimneyZ, .44, .104, .44, yaw);
-}
-
-export function lamp(b, palette, x, z, y = 0, size = 1) {
-  const p = palette;
-  b.cylinder(p.trim, x, y + .10 * size, z, .16 * size, .20 * size, true);
-  b.cylinder(p.iron, x, y + .86 * size, z, .042 * size, 1.73 * size);
-  b.cylinder(p.trim, x, y + 1.68 * size, z, .155 * size, .095 * size, true);
-  b.box(p.glass, x, y + 1.84 * size, z, .19 * size, .25 * size, .19 * size);
-  b.cone(p.iron, x, y + 2.04 * size, z, .176 * size, .155 * size);
-  b.sphere(p.shine, x, y + 2.145 * size, z, .043 * size, .05 * size, .043 * size, false);
 }
 
 export function tree(b, palette, random, x, z, size = 1, flowering = false, y = 0) {
@@ -225,12 +200,9 @@ export function bench(b, palette, x, z, yaw = 0) {
   for (const y of [.69, .84]) rail(palette.wood, 0, y, -.27, 1.63, .107, .061);
 }
 
-export function stairs(b, surface, x, z, width, steps, depth = .32) {
-  for (let i = 0; i < steps; i++) b.box(surface, x, (i + 1) * .066, z - i * depth, width - i * .06, (i + 1) * .132, depth + .02);
-}
-
 export function disposeTownScene(scene) {
   const surfaces = new Set();
+  const textures = new Set();
   scene.traverse(object => {
     if (object.isInstancedMesh) object.dispose();
     else object.geometry?.dispose();
@@ -238,6 +210,10 @@ export function disposeTownScene(scene) {
     materials.filter(Boolean).forEach(surface => surfaces.add(surface));
     object.shadow?.dispose();
   });
-  surfaces.forEach(surface => surface.dispose());
+  surfaces.forEach(surface => {
+    if (surface.map) textures.add(surface.map);
+    surface.dispose();
+  });
+  textures.forEach(texture => texture.dispose());
   scene.clear();
 }

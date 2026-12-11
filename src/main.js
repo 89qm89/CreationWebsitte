@@ -2,6 +2,7 @@ import './style.css';
 import { CREATURES, STORAGE_KEY, SIGN_IN_REWARD, initialState, normalizeState, drawCreature, feedCreature, equipOutfit, signIn, localDate } from './state.js';
 import { CHRONICLE, DISTRICTS, OUTFIT_PRICE, TOWN } from './chronicle.js';
 import { icon } from './art.js';
+import { mountPlazaLighting, PLAZA_TIMES, readPlazaTheme } from './plaza-lighting.js';
 
 const $ = (selector) => document.querySelector(selector);
 const byId = Object.fromEntries(CREATURES.map(creature => [creature.id, creature]));
@@ -36,15 +37,7 @@ let modalView;
 let audio;
 let machine;
 let districtScene;
-const PLAZA_THEME_KEY = 'odd-little-club-plaza';
-const PLAZA_THEMES = [['day', '晴空', 'sun'], ['sunset', '晚霞', 'sunset']];
-
-function readPlazaTheme() {
-  try { return localStorage.getItem(PLAZA_THEME_KEY) === 'sunset' ? 'sunset' : 'day'; }
-  catch { return 'day'; }
-}
-
-let plazaTheme = readPlazaTheme();
+const plazaTheme = readPlazaTheme();
 
 function residentArt(id, outfitId, className = '', loading = 'lazy') {
   const outfit = CHRONICLE[id].outfits.find(item => item.id === outfitId);
@@ -75,13 +68,15 @@ $('#app').innerHTML = `
 
   <main>
     <section class="hero" id="lab" aria-labelledby="hero-title" data-plaza-theme="${plazaTheme}">
-      <picture class="hero-landscape">
-        <source media="(max-width: 700px)" srcset="${asset(`plaza-${plazaTheme}-small.webp`)}">
-        <img src="${asset(`plaza-${plazaTheme}.webp`)}" alt="" fetchpriority="high" decoding="async">
-      </picture>
+      <div class="hero-landscape" aria-hidden="true">
+        ${PLAZA_TIMES.map(({ id }) => `<picture data-plaza-frame="${id}">
+          <source media="(max-width: 700px)" ${id === plazaTheme ? `srcset="${asset(`plaza-${id}-small.webp`)}"` : ''}>
+          <img ${id === plazaTheme ? `src="${asset(`plaza-${id}.webp`)}" fetchpriority="high"` : ''} alt="" decoding="async">
+        </picture>`).join('')}
+      </div>
       <div class="plaza-light" aria-hidden="true"></div>
-      <div class="plaza-themes" role="group" aria-label="广场背景">
-        ${PLAZA_THEMES.map(([mode, label, symbol]) => `<button data-plaza="${mode}" aria-pressed="${mode === plazaTheme}">${icon(symbol)} ${label}</button>`).join('')}
+      <div class="plaza-themes" role="group" aria-label="广场时间">
+        ${PLAZA_TIMES.map(({ id, label, icon: symbol }) => `<button data-plaza="${id}" aria-pressed="${id === plazaTheme}">${icon(symbol)} ${label}</button>`).join('')}
       </div>
       <div class="hero-frame section-wrap">
         <div class="hero-copy">
@@ -280,25 +275,8 @@ function refresh({ collection = true } = {}) {
   if (collection) renderCollection();
 }
 
-let themeRequest = 0;
-async function changePlazaTheme(mode) {
-  if (mode !== 'day' && mode !== 'sunset') return;
-  const request = ++themeRequest;
-  if (mode === plazaTheme) return;
-  const picture = $('.hero-landscape');
-  const next = new Image();
-  next.src = asset(`plaza-${mode}${matchMedia('(max-width: 700px)').matches ? '-small' : ''}.webp`);
-  try { await next.decode(); }
-  catch { if (request === themeRequest) toast('这张背景暂时打不开，请再试一次。'); return; }
-  if (request !== themeRequest) return;
-  picture.querySelector('source').srcset = asset(`plaza-${mode}-small.webp`);
-  picture.querySelector('img').src = asset(`plaza-${mode}.webp`);
-  $('#lab').dataset.plazaTheme = mode;
-  plazaTheme = mode;
-  machine?.setLighting(mode);
-  document.querySelectorAll('[data-plaza]').forEach(button => button.setAttribute('aria-pressed', button.dataset.plaza === mode));
-  try { localStorage.setItem(PLAZA_THEME_KEY, mode); } catch { /* The selected scene still applies for this visit. */ }
-}
+const plazaLighting = mountPlazaLighting($('#lab'), asset, value => machine?.setLighting(value),
+  () => toast('这个时段暂时无法加载，请再试一次。'));
 
 function leaveDistrict() {
   districtScene?.destroy();
@@ -563,9 +541,14 @@ async function openDistrict(id) {
     districtScene = undefined;
   };
   try {
-    const { mountDistrict } = await import('./district-explorer.js');
+    const stone = new Image();
+    stone.src = asset('district-limestone.webp');
+    const [{ mountDistrict }, stoneImage] = await Promise.all([
+      import('./district-explorer.js'),
+      stone.decode().then(() => stone, () => undefined),
+    ]);
     if (modalView !== route || !view.isConnected) return;
-    districtScene = mountDistrict(view, id, fallback);
+    districtScene = mountDistrict(view, id, fallback, stoneImage);
     if (!districtScene) fallback();
   } catch { fallback(); }
 }
@@ -625,7 +608,7 @@ document.addEventListener('click', event => {
   const view = modalView;
 
   if (nextFilter) { filter = nextFilter; renderCollection(); return; }
-  if (plaza) { changePlazaTheme(plaza); return; }
+  if (plaza) { plazaLighting.change(plaza); return; }
   if (creature || profile) { openCreature(creature || profile, { pane: profilePane }); return; }
   if (district) { openDistrict(district); return; }
   if (feedId) { feed(feedId); return; }
@@ -748,7 +731,7 @@ async function prepareScene() {
   const stage = $('.machine-stage');
   try {
     const { mountMachine, setupTownPerspective } = await import('./machine-scene.js');
-    machine = mountMachine(stage, plazaTheme);
+    machine = mountMachine(stage, plazaLighting.position);
     setupTownPerspective($('#lab'));
     if (spinning) machine?.turn();
   } catch {
