@@ -75,9 +75,8 @@ export function mountDistrict(view, id, onFallback) {
     queueDraw();
   }
 
-  function jump(position, tilt = .08) {
-    [x, z, yaw] = position;
-    pitch = tilt;
+  function jump(position) {
+    [x, z, yaw, pitch = .08] = position;
     refreshView();
   }
 

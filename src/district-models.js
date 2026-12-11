@@ -222,7 +222,7 @@ function makeClock(scene, b, random) {
   hills(b,p,random,'#7d9cac','#a6bec9');
   return {
     spawn: [3.0, 8.02, .22],
-    viewpoints: [[.05,.8,0], [4.74,3.87,.80]],
+    viewpoints: [[.05,.8,0], [4.74,3.87,.80,-.10]],
     walkable: [rectangle(-10.05,10.08,-2.26,10.86), rectangle(-4.64,4.62,-8.81,-2.24)],
     obstacles: [rectangle(-2.40,2.57,-8.06,-3.07), rectangle(.99,3.59,.28,2.87), rectangle(-9.33,-5.89,3.56,4.69), rectangle(5.01,6.76,2.47,4.14)],
   };
@@ -291,7 +291,8 @@ function makeTide(scene,b,random) {
   gabledHouse(b,p,{x:-8.08,z:-5.78,w:3.49,h:2.33,d:4.33,yaw:.1});
   gabledHouse(b,p,{x:-7.74,z:1.2,w:3.4,h:2.1,d:2.6,yaw:.1,wall:material('#d7bf9e')});
   for(const z of [-7.0,-.6,6.0]) lamp(b,p,3.83,z,0,1.08);
-  rail(b,p,4.28,-10.7,4.28,10.0);
+  rail(b,p,4.28,-10.7,4.28,-5.72);
+  rail(b,p,4.28,-2.98,4.28,10.0);
   rampsAndCrates(b,p,1.85,3.48);
   rampsAndCrates(b,p,-9.28,-.86);
 
@@ -318,7 +319,7 @@ function makeTide(scene,b,random) {
   return {
     animate: water, spawn: [1.90,7.92, .21],
     viewpoints: [[-.62,-.56,.72],[9.61,-4.26,-.26]],
-    walkable:[rectangle(-9.9,4.17,-10.4,9.92),rectangle(3.98,11.16,-5.58,-3.12)],
+    walkable:[rectangle(-9.9,4.17,-10.4,9.92),rectangle(3.98,11.16,-5.52,-3.18)],
     obstacles:[rectangle(-9.92,-6.21,-8.0,-3.53),rectangle(-9.65,-6.03,-.21,2.65),rectangle(-4.89,-2.96,-6.28,-1.64),rectangle(1.55,2.77,2.53,3.85)],
   };
 }
@@ -352,7 +353,7 @@ function makeLantern(scene,b,random) {
   hills(b,p,random,'#a890a7','#bfa2b4');
   return {
     spawn: [-.19,9.42,-.025],
-    viewpoints:[[1.25,3.35,1.04],[-.24,-2.22,-.66]],
+    viewpoints:[[1.25,3.35,1.24],[-.24,-2.22,-1.08]],
     walkable:[rectangle(-4.10,4.13,-10.83,10.71)],
     obstacles:[rectangle(-4.17,-1.68,1.27,2.68),rectangle(1.67,4.19,-4.64,-3.22),rectangle(3.83,4.9,-.59,.54)],
   };
@@ -425,9 +426,15 @@ function makeGarden(scene,b,random) {
   hills(b,p,random,'#91b4a6','#8fb6ca');
   return {
     spawn:[2.57,9.36,.22],
-    viewpoints:[[.28,-3.53,-.27],[.13,-7.13,-2.38]],
-    walkable:[rectangle(-8.5,8.5,1.02,11.70),rectangle(-.91,.92,.58,1.15),rectangle(-4.37,4.37,-9.74,1.02)],
-    obstacles:[rectangle(-1.30,1.32,-9.74,-7.24),...[-3.1,3.1].flatMap(x=>[-2.22,-4.63,-7.43].map(z=>rectangle(x-1.01,x+1.01,z-.77,z+.77))),...[-4.4,4.4].flatMap(x=>[4.42,7.88].map(z=>rectangle(x-1.26,x+1.26,z-.68,z+.68)))],
+    viewpoints:[[.15,-2.25,-.89,-.13],[.13,-6.86,.08,-.34]],
+    walkable: [rectangle(-8.5, 8.5, 1.02, 11.70), rectangle(-.91, .92, .42, 1.23), rectangle(-4.37, 4.37, -9.74, .61)],
+    obstacles: [
+      rectangle(-1.30, 1.32, -9.74, -7.24),
+      rectangle(-4.37, -1, .57, 1.01),
+      rectangle(1, 4.37, .57, 1.01),
+      ...[-3.1, 3.1].flatMap(x => [-2.22, -4.63, -7.43].map(z => rectangle(x - 1.01, x + 1.01, z - .77, z + .77))),
+      ...[-4.4, 4.4].flatMap(x => [4.42, 7.88].map(z => rectangle(x - 1.26, x + 1.26, z - .68, z + .68))),
+    ],
   };
 }
 
