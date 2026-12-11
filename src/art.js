@@ -21,6 +21,9 @@ export const icon = (name, className = '') => {
     hanger: '<path d="M10 6a2.2 2.2 0 1 1 3.5 1.8c-1 .7-1.5 1.1-1.5 2.2v1L3 16a1.5 1.5 0 0 0 .7 2.9h16.6A1.5 1.5 0 0 0 21 16l-9-5"/>',
     pin: '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
     mail: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>',
+    sunset: '<path d="M3 17h18m-15-4a6 6 0 0 1 12 0M12 3v2M4 6l2 2m12 0 2-2M6 21h12"/>',
+    orbit: '<circle cx="12" cy="12" r="4"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-33 12 12)"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-3 6-5 2 3-6 5-2Z"/>',
   };
   return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.star}</svg>`;
 };

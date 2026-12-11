@@ -35,6 +35,16 @@ let lastFocus;
 let modalView;
 let audio;
 let machine;
+let districtScene;
+const PLAZA_THEME_KEY = 'odd-little-club-plaza';
+const PLAZA_THEMES = [['day', '晴空', 'sun'], ['sunset', '晚霞', 'sunset']];
+
+function readPlazaTheme() {
+  try { return localStorage.getItem(PLAZA_THEME_KEY) === 'sunset' ? 'sunset' : 'day'; }
+  catch { return 'day'; }
+}
+
+let plazaTheme = readPlazaTheme();
 
 function residentArt(id, outfitId, className = '', loading = 'lazy') {
   const outfit = CHRONICLE[id].outfits.find(item => item.id === outfitId);
@@ -64,11 +74,15 @@ $('#app').innerHTML = `
   </header>
 
   <main>
-    <section class="hero" id="lab" aria-labelledby="hero-title">
+    <section class="hero" id="lab" aria-labelledby="hero-title" data-plaza-theme="${plazaTheme}">
       <picture class="hero-landscape">
-        <source media="(max-width: 700px)" srcset="${asset('town-small.webp')}">
-        <img src="${asset('town.webp')}" alt="" fetchpriority="high" decoding="async">
+        <source media="(max-width: 700px)" srcset="${asset(`plaza-${plazaTheme}-small.webp`)}">
+        <img src="${asset(`plaza-${plazaTheme}.webp`)}" alt="" fetchpriority="high" decoding="async">
       </picture>
+      <div class="plaza-light" aria-hidden="true"></div>
+      <div class="plaza-themes" role="group" aria-label="广场背景">
+        ${PLAZA_THEMES.map(([mode, label, symbol]) => `<button data-plaza="${mode}" aria-pressed="${mode === plazaTheme}">${icon(symbol)} ${label}</button>`).join('')}
+      </div>
       <div class="hero-frame section-wrap">
         <div class="hero-copy">
           <a class="hero-story-link" href="#town">${icon('mail')} 奇物镇来信</a>
@@ -90,7 +104,9 @@ $('#app').innerHTML = `
           <div class="stage-bottom">
             <p class="machine-status" id="machine-instructions" aria-live="polite">免费扭蛋 · 每次获得 10 快乐</p>
             <div class="stage-controls">
-              <button class="machine-reset" aria-label="重置扭蛋机视角，可用左右方向键旋转">${icon('refresh')} <span>重置视角</span></button>
+              <button class="machine-showcase" type="button" aria-pressed="false" aria-label="扭蛋机旋转 360 度">${icon('orbit')} <span>转一圈</span></button>
+              <span class="machine-bearing" aria-hidden="true">000°</span>
+              <button class="machine-reset" aria-label="重置扭蛋机视角，可用左右方向键旋转">${icon('refresh')} <span>归位</span></button>
               <button class="machine-help" data-action="how">怎么玩 ${icon('diagonal')}</button>
             </div>
           </div>
@@ -122,13 +138,13 @@ $('#app').innerHTML = `
     <section class="town-section" id="town" aria-labelledby="town-title">
       <div class="section-wrap">
         <div class="section-heading town-heading">
-          <div><span class="section-kicker">奇物镇来信</span><h2 id="town-title">${TOWN.title}</h2><p>${TOWN.summary}</p></div>
+          <div><span class="section-kicker">奇物镇来信</span><h2 id="town-title">走进奇物镇</h2><p>选一处街区，沿着路走。每个地方都有两位伙伴的故事。</p></div>
           <button class="button button-town" data-action="prologue">${icon('book')} 阅读序章 ${icon('arrow')}</button>
         </div>
         <div class="district-grid">
           ${DISTRICTS.map(district => `<button class="district-card" data-district="${district.id}">
             <img src="${asset(district.image)}" width="704" height="450" alt="" loading="lazy" decoding="async">
-            <span class="district-caption"><span>${district.name}</span>${icon('diagonal')}</span>
+            <span class="district-caption"><strong>${district.name}</strong><span>进入街区 ${icon('diagonal')}</span></span>
           </button>`).join('')}
         </div>
       </div>
@@ -264,8 +280,34 @@ function refresh({ collection = true } = {}) {
   if (collection) renderCollection();
 }
 
+let themeRequest = 0;
+async function changePlazaTheme(mode) {
+  if (mode !== 'day' && mode !== 'sunset') return;
+  const request = ++themeRequest;
+  if (mode === plazaTheme) return;
+  const picture = $('.hero-landscape');
+  const next = new Image();
+  next.src = asset(`plaza-${mode}${matchMedia('(max-width: 700px)').matches ? '-small' : ''}.webp`);
+  try { await next.decode(); }
+  catch { if (request === themeRequest) toast('这张背景暂时打不开，请再试一次。'); return; }
+  if (request !== themeRequest) return;
+  picture.querySelector('source').srcset = asset(`plaza-${mode}-small.webp`);
+  picture.querySelector('img').src = asset(`plaza-${mode}.webp`);
+  $('#lab').dataset.plazaTheme = mode;
+  plazaTheme = mode;
+  machine?.setLighting(mode);
+  document.querySelectorAll('[data-plaza]').forEach(button => button.setAttribute('aria-pressed', button.dataset.plaza === mode));
+  try { localStorage.setItem(PLAZA_THEME_KEY, mode); } catch { /* The selected scene still applies for this visit. */ }
+}
+
+function leaveDistrict() {
+  districtScene?.destroy();
+  districtScene = undefined;
+}
+
 function openModal(contents, type, view = null, focus = null, keepScroll = false) {
   const modal = $('#modal');
+  leaveDistrict();
   const scroll = keepScroll ? modal.scrollTop : 0;
   if (!modal.open) lastFocus = document.activeElement;
   modalView = view;
@@ -283,6 +325,7 @@ function openModal(contents, type, view = null, focus = null, keepScroll = false
 
 function closeModal() {
   if (!$('#modal').open) return;
+  leaveDistrict();
   $('#modal').close();
   modalView = null;
   document.body.classList.remove('dialog-open');
@@ -313,6 +356,8 @@ async function spin() {
   drawButtons.forEach(button => { button.disabled = true; });
   const stage = $('.machine-stage');
   stage.classList.add('is-spinning');
+  const viewButtons = stage.querySelectorAll('.machine-showcase, .machine-reset');
+  viewButtons.forEach(button => { button.disabled = true; });
   machine?.turn();
   $('.machine-status').textContent = '扭蛋正在滚出来…';
   const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -324,6 +369,7 @@ async function spin() {
   refresh();
   machine?.finish();
   stage.classList.remove('is-spinning');
+  viewButtons.forEach(button => { button.disabled = false; });
   $('.machine-status').textContent = '免费扭蛋 · 每次获得 10 快乐';
   drawButtons.forEach(button => { button.disabled = false; });
   spinning = false;
@@ -473,16 +519,55 @@ async function claimCheckIn() {
   }
 }
 
-function openDistrict(id) {
+async function openDistrict(id) {
   const district = districtById[id];
   if (!district) return;
-  openModal(`<div class="district-modal-art"><img src="${asset(district.image)}" alt="" width="704" height="450" decoding="async"></div>
-    <div class="compact-modal district-modal-content"><h2 id="modal-title">${district.name}</h2><p>${district.detail}</p>
+  const route = { type: 'district', id };
+  const controls = [
+    ['forward', '前进', 'up'], ['turn-left', '左转', 'arrow'],
+    ['backward', '后退', 'up'], ['turn-right', '右转', 'arrow'],
+  ];
+  openModal(`<div class="district-explorer" data-render="loading">
+    <div class="district-viewport" tabindex="0" aria-label="${district.name} 3D 视角" aria-describedby="district-guide">
+      <img class="district-fallback" src="${asset(district.image)}" alt="${district.name}插画" width="704" height="450" decoding="async">
+      <canvas class="district-canvas" aria-hidden="true"></canvas>
+      <div class="district-loading" role="status">正在打开街区…</div>
+      <div class="district-position" aria-hidden="true">${icon('compass')} ${district.name}</div>
+      <div class="district-dpad" role="group" aria-label="场景移动">
+        ${controls.map(([move, label, symbol]) => `<button data-move="${move}" aria-label="${label}">${icon(symbol)}</button>`).join('')}
+      </div>
+    </div>
+    <div class="district-panel">
+      <h2 id="modal-title">${district.name}</h2><p class="district-description">${district.detail}</p>
+      <div class="district-navigation">
+        <h3>去哪里</h3>
+        <div class="district-viewpoints">
+          ${district.places.map((place, index) => `<button data-viewpoint="${index}">${icon('pin')} ${place} ${icon('arrow')}</button>`).join('')}
+          <button data-viewpoint="start">${icon('refresh')} 回到入口</button>
+        </div>
+      </div>
+      <h3>街区来信</h3>
       <div class="district-residents">${district.residents.map(resident => `<button class="bond-link" data-profile="${resident}" data-profile-pane="story">
         ${residentArt(resident, CHRONICLE[resident].outfits[0].id, '', 'eager')}
         <span><strong>${byId[resident].name}</strong><small>${CHRONICLE[resident].title}</small></span>${icon('arrow')}
       </button>`).join('')}</div>
-    </div>`, 'compact-dialog district-dialog');
+      <p id="district-guide"><span class="district-desktop-guide">按 WASD 移动 · 拖动画面环顾</span><span class="district-mobile-guide">按住箭头移动 · 拖动画面环顾</span></p>
+      <p class="district-fallback-message" hidden>当前浏览器无法显示 3D，可以继续阅读来信。</p>
+    </div>
+  </div>`, 'district-explorer-dialog', route, '.district-viewport');
+  const view = $('#modal .district-explorer');
+  const fallback = () => {
+    if (modalView !== route) return;
+    view.dataset.render = 'fallback';
+    view.querySelector('.district-fallback-message').hidden = false;
+    districtScene = undefined;
+  };
+  try {
+    const { mountDistrict } = await import('./district-explorer.js');
+    if (modalView !== route || !view.isConnected) return;
+    districtScene = mountDistrict(view, id, fallback);
+    if (!districtScene) fallback();
+  } catch { fallback(); }
 }
 
 function openPrologue() {
@@ -496,8 +581,9 @@ function openPrologue() {
 function openHelp() {
   openModal(`<div class="compact-modal help-content"><h2 id="modal-title">怎么玩</h2>
     <ul>
-      <li>点击扭蛋机免费抽取，每次获得 10 快乐。也可以横向拖动机器，查看不同角度。</li>
+      <li>点击扭蛋机免费抽取，每次获得 10 快乐。横向拖动可以自由转动，也可以点「转一圈」看完整的 360°。</li>
       <li>点进角色图鉴就能读故事、预览服装。结识伙伴时会收到第一套专属服装。</li>
+      <li>在「奇物镇」选一个街区，进入后可以走动、环顾，或直接前往景点。</li>
       <li>每天签到可领 ${SIGN_IN_REWARD} 快乐，用来投喂或解锁衣橱里的另一套衣服。</li>
     </ul>
     <p>收藏和造型会保存在当前浏览器。</p>
@@ -535,10 +621,11 @@ async function toggleSound() {
 document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target || target.disabled) return;
-  const { action, creature, profile, profilePane, district, feed: feedId, rename, pane, chapter, outfit, purchase, filter: nextFilter } = target.dataset;
+  const { action, creature, profile, profilePane, district, plaza, feed: feedId, rename, pane, chapter, outfit, purchase, filter: nextFilter } = target.dataset;
   const view = modalView;
 
   if (nextFilter) { filter = nextFilter; renderCollection(); return; }
+  if (plaza) { changePlazaTheme(plaza); return; }
   if (creature || profile) { openCreature(creature || profile, { pane: profilePane }); return; }
   if (district) { openDistrict(district); return; }
   if (feedId) { feed(feedId); return; }
@@ -661,7 +748,7 @@ async function prepareScene() {
   const stage = $('.machine-stage');
   try {
     const { mountMachine, setupTownPerspective } = await import('./machine-scene.js');
-    machine = mountMachine(stage);
+    machine = mountMachine(stage, plazaTheme);
     setupTownPerspective($('#lab'));
     if (spinning) machine?.turn();
   } catch {

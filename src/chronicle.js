@@ -3,7 +3,7 @@ export const OUTFIT_PRICE = 60;
 export const TOWN = {
   title: '第十三声钟',
   summary: '奇物镇的钟每天只敲十二下。偏偏有一天，黄昏多了一声，八封没写地址的信跟着掉了出来。',
-  introduction: '在海雾散开以前，你会在钟楼邮局门口看到一台紫色扭蛋机。它原本是镇上的失物箱，直到那一晚，八个居民分别往箱里放了一样东西。第二天，转动它的人就遇见了第一个新朋友。',
+  introduction: '在海雾散开以前，你会在钟楼邮局门口看到一台蓝绿色的扭蛋机。它原本是镇上的失物箱，直到那一晚，八个居民分别往箱里放了一样东西。第二天，转动它的人就遇见了第一个新朋友。',
 };
 
 export const DISTRICTS = [
@@ -12,6 +12,7 @@ export const DISTRICTS = [
     name: '钟楼街',
     image: 'clock.webp',
     detail: '邮局和钟楼共用一扇门。邮差会在最后一声钟响后出门，乐队却一直在那里多等一拍。',
+    places: ['钟楼石阶', '广场喷泉'],
     residents: ['potato', 'pudding'],
   },
   {
@@ -19,6 +20,7 @@ export const DISTRICTS = [
     name: '雾潮港',
     image: 'tide.webp',
     detail: '潮水涨上木栈道时，蓝色电车就会进站。旧码头下面还有一间画地图的工作室。',
+    places: ['末班电车', '海上栈桥'],
     residents: ['jelly', 'octopus'],
   },
   {
@@ -26,6 +28,7 @@ export const DISTRICTS = [
     name: '灯盏巷',
     image: 'lantern.webp',
     detail: '巷口卖热汤，巷尾卖咖啡。走丢的人通常会在其中一扇亮着灯的窗前停下来。',
+    places: ['热汤摊', '咖啡小窗'],
     residents: ['rice', 'ghost'],
   },
   {
@@ -33,6 +36,7 @@ export const DISTRICTS = [
     name: '浮云温室',
     image: 'garden.webp',
     detail: '这里的天花板会漏进一小片天气。园丁把每个花盆向左挪一点，给来不及躲雨的人留位置。',
+    places: ['温室花畦', '窗边喷泉'],
     residents: ['cloud', 'cactus'],
   },
 ];

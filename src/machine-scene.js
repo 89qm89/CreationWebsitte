@@ -3,7 +3,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createMachine } from './machine-model.js';
 
 const HOME_ANGLE = -.29;
-const DRAG_ANGLE = Math.PI * 1.7;
+const FULL_TURN = Math.PI * 2;
+const SHOWCASE_DURATION = 2050;
 const TURN_TIME = 1380;
 const clamp = THREE.MathUtils.clamp;
 const smooth = (value) => value * value * (3 - 2 * value);
@@ -16,20 +17,28 @@ function addLighting(scene, renderer) {
   studio.dispose();
   generator.dispose();
 
-  scene.add(new THREE.HemisphereLight('#dae6ff', '#332544', .86));
-  const directions = [
-    ['#ffe0ab', 2.55, [-4.2, 8.1, 5.6]],
-    ['#93d9ff', 1.82, [4.8, 5.1, -.3]],
-    ['#a095ff', 2.04, [-2.6, 5.6, -4.8]],
-  ];
-  for (const [color, intensity, position] of directions) {
-    const light = new THREE.DirectionalLight(color, intensity);
+  const hemisphere = new THREE.HemisphereLight('#dae6ff', '#332544', .86);
+  scene.add(hemisphere);
+  const lights = [[-4.2, 8.1, 5.6], [4.8, 5.1, -.3], [-2.6, 5.6, -4.8]].map(position => {
+    const light = new THREE.DirectionalLight();
     light.position.set(...position);
     scene.add(light);
-  }
+    return light;
+  });
   const chamberLight = new THREE.PointLight('#a5dffc', 2.4, 2.9, 2);
   chamberLight.position.set(0, 3.35, .53);
   scene.add(chamberLight);
+
+  return (theme) => {
+    const isSunset = theme === 'sunset';
+    const colors = isSunset ? ['#ffd2a4', '#b4b5f3', '#ffc48a'] : ['#ffe0ab', '#93d9ff', '#a095ff'];
+    const intensities = isSunset ? [2.72, 1.37, 1.75] : [2.55, 1.82, 2.04];
+    hemisphere.intensity = isSunset ? .72 : .86;
+    lights.forEach((light, index) => {
+      light.color.set(colors[index]);
+      light.intensity = intensities[index];
+    });
+  };
 }
 
 function addChamberGlow(model) {
@@ -81,13 +90,15 @@ function addShadow(scene) {
   scene.add(shadow);
 }
 
-export function mountMachine(stage) {
+export function mountMachine(stage, theme) {
   const canvas = stage.querySelector('.machine-canvas');
   const surface = stage.querySelector('.machine-view');
   const button = stage.querySelector('.machine-turn');
   const resetButton = stage.querySelector('.machine-reset');
+  const showcaseButton = stage.querySelector('.machine-showcase');
+  const bearing = stage.querySelector('.machine-bearing');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  if (!canvas || !surface || !button || !resetButton) return null;
+  if (!canvas || !surface || !button || !resetButton || !showcaseButton || !bearing) return null;
 
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' });
   if (!context) return null;
@@ -101,7 +112,8 @@ export function mountMachine(stage) {
   const camera = new THREE.PerspectiveCamera(29, 1, .1, 50);
   camera.position.set(0, 3.4, 12.65);
   camera.lookAt(0, 2.59, 0);
-  addLighting(scene, renderer);
+  const applyLighting = addLighting(scene, renderer);
+  applyLighting(theme);
   addShadow(scene);
 
   const { model, capsules, handle, prize, crystal } = createMachine();
@@ -114,18 +126,44 @@ export function mountMachine(stage) {
   let yawTarget = HOME_ANGLE;
   let frame;
   let turnStart = null;
+  let showcase = null;
+  let shownBearing = -1;
   let inView = true;
   let contextLost = false;
   let drag;
   let lastDragEnded = -Infinity;
+
+  function normalizeHeading() {
+    const loops = Math.round(manualYaw / FULL_TURN) * FULL_TURN;
+    manualYaw -= loops;
+    yawTarget -= loops;
+    model.rotation.y -= loops;
+  }
 
   function render(time) {
     frame = null;
     const responsiveness = motion.matches ? 1 : .22;
     const yaw = model.rotation.y;
     const pitch = model.rotation.x;
-    model.rotation.y += (yawTarget - yaw) * responsiveness;
+    if (showcase) {
+      const progress = clamp((time - showcase.start) / SHOWCASE_DURATION, 0, 1);
+      manualYaw = showcase.heading + smooth(progress) * FULL_TURN;
+      yawTarget = HOME_ANGLE + manualYaw;
+      model.rotation.y = yawTarget;
+      if (progress === 1) {
+        showcase = null;
+        showcaseButton.setAttribute('aria-pressed', 'false');
+        normalizeHeading();
+      }
+    } else {
+      model.rotation.y += (yawTarget - yaw) * responsiveness;
+    }
     model.rotation.x += (pitchTarget - pitch) * responsiveness;
+    const heading = Math.round(THREE.MathUtils.euclideanModulo((model.rotation.y - HOME_ANGLE) * 180 / Math.PI, 360)) % 360;
+    if (heading !== shownBearing) {
+      bearing.textContent = `${String(heading).padStart(3, '0')}°`;
+      shownBearing = heading;
+    }
     let playing = turnStart !== null;
     if (playing) {
       const progress = clamp((time - turnStart) / TURN_TIME, 0, 1);
@@ -155,7 +193,7 @@ export function mountMachine(stage) {
     }
 
     renderer.render(scene, camera);
-    if (playing || Math.abs(yawTarget - yaw) > .001 || Math.abs(pitchTarget - pitch) > .001) requestFrame();
+    if (playing || showcase || Math.abs(yawTarget - model.rotation.y) > .001 || Math.abs(pitchTarget - pitch) > .001) requestFrame();
   }
 
   function requestFrame() {
@@ -172,7 +210,16 @@ export function mountMachine(stage) {
     requestFrame();
   }
 
+  function stopShowcase() {
+    if (!showcase) return;
+    showcase = null;
+    showcaseButton.setAttribute('aria-pressed', 'false');
+    normalizeHeading();
+  }
+
   function faceFront() {
+    stopShowcase();
+    model.rotation.y = HOME_ANGLE + THREE.MathUtils.euclideanModulo(model.rotation.y - HOME_ANGLE + Math.PI, FULL_TURN) - Math.PI;
     manualYaw = 0;
     yawTarget = HOME_ANGLE;
     pitchTarget = 0;
@@ -195,11 +242,12 @@ export function mountMachine(stage) {
 
   button.addEventListener('pointerdown', event => {
     if (contextLost || !event.isPrimary || event.button !== 0 || button.disabled) return;
-    drag = { pointerId: event.pointerId, originX: event.clientX, startAngle: manualYaw, moved: false };
+    stopShowcase();
+    drag = { pointerId: event.pointerId, originX: event.clientX, x: event.clientX, moved: false };
   });
 
   button.addEventListener('pointermove', event => {
-    if (contextLost || !event.isPrimary || button.disabled) return;
+    if (contextLost || showcase || !event.isPrimary || button.disabled) return;
     if (drag?.pointerId === event.pointerId) {
       const difference = event.clientX - drag.originX;
       if (!drag.moved) {
@@ -208,7 +256,8 @@ export function mountMachine(stage) {
         button.setPointerCapture(event.pointerId);
         stage.classList.add('machine-dragging');
       }
-      manualYaw = clamp(drag.startAngle + difference * .016, -DRAG_ANGLE, DRAG_ANGLE);
+      manualYaw += (event.clientX - drag.x) * .018;
+      drag.x = event.clientX;
       yawTarget = HOME_ANGLE + manualYaw;
     } else if (event.pointerType === 'mouse' && !motion.matches) {
       const box = surface.getBoundingClientRect();
@@ -220,7 +269,10 @@ export function mountMachine(stage) {
 
   function endDrag(event) {
     if (drag?.pointerId !== event.pointerId) return;
-    if (drag.moved) lastDragEnded = performance.now();
+    if (drag.moved) {
+      lastDragEnded = performance.now();
+      normalizeHeading();
+    }
     drag = undefined;
     stage.classList.remove('machine-dragging');
   }
@@ -229,7 +281,7 @@ export function mountMachine(stage) {
   button.addEventListener('pointercancel', endDrag);
   button.addEventListener('lostpointercapture', endDrag);
   button.addEventListener('pointerleave', event => {
-    if (drag?.moved) return;
+    if (drag?.moved || showcase) return;
     endDrag(event);
     yawTarget = HOME_ANGLE + manualYaw;
     pitchTarget = 0;
@@ -240,11 +292,22 @@ export function mountMachine(stage) {
   });
 
   resetButton.addEventListener('click', faceFront);
+  showcaseButton.addEventListener('click', () => {
+    if (contextLost || turnStart !== null) return;
+    if (showcase) { stopShowcase(); requestFrame(); return; }
+    const heading = model.rotation.y - HOME_ANGLE;
+    pitchTarget = 0;
+    showcase = { start: performance.now(), heading };
+    showcaseButton.setAttribute('aria-pressed', 'true');
+    requestFrame();
+  });
   resetButton.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    manualYaw = clamp(manualYaw + (event.key === 'ArrowLeft' ? -.35 : .35), -DRAG_ANGLE, DRAG_ANGLE);
+    stopShowcase();
+    manualYaw += event.key === 'ArrowLeft' ? -.35 : .35;
     yawTarget = HOME_ANGLE + manualYaw;
+    normalizeHeading();
     requestFrame();
   });
 
@@ -252,6 +315,10 @@ export function mountMachine(stage) {
   render(performance.now());
   stage.classList.add('machine-3d');
   return {
+    setLighting(theme) {
+      applyLighting(theme);
+      requestFrame();
+    },
     turn() {
       faceFront();
       if (motion.matches || contextLost) return;
