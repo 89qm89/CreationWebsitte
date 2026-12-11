@@ -1,6 +1,5 @@
 const eyes = (x = 81, y = 88, gap = 35) => `<ellipse cx="${x}" cy="${y}" rx="3.6" ry="5" fill="#302b36" stroke="none"/><ellipse cx="${x + gap}" cy="${y}" rx="3.6" ry="5" fill="#302b36" stroke="none"/>`;
 const cheeks = (x = 69, y = 99, gap = 61) => `<ellipse cx="${x}" cy="${y}" rx="9" ry="5" fill="#e8a3a1" stroke="none" opacity=".65"/><ellipse cx="${x + gap}" cy="${y}" rx="9" ry="5" fill="#e8a3a1" stroke="none" opacity=".65"/>`;
-const smile = '<path d="M94 103q6 7 12 0" fill="none"/>';
 const drawings = {
   potato: `<ellipse cx="101" cy="158" rx="54" ry="7" fill="#dacfb4" opacity=".45" stroke="none"/><path d="M68 141l-7 13m64-13 8 13"/><path d="M52 86c1-31 25-50 52-48 29 2 50 23 49 53-1 31-13 56-48 56-37 0-55-23-53-61z" fill="#edce8b"/><path d="M97 38c-13-8-10-23-10-23s17 1 17 21c2-18 18-20 18-20s-1 18-18 22" fill="#95b28a"/>${eyes(79, 86, 41)}${cheeks(68,99,64)}<path d="M95 103h11"/><g fill="#c29c62" stroke="none"><circle cx="64" cy="72" r="2"/><circle cx="132" cy="67" r="2"/><circle cx="71" cy="121" r="2"/><circle cx="130" cy="120" r="2"/></g><path d="M51 105l-13 6m115-7 13 5"/>`,
   jelly: `<ellipse cx="99" cy="163" rx="47" ry="6" fill="#c0afd4" opacity=".3" stroke="none"/><path d="M67 104c-11 16 9 24-2 39m23-37c-9 21 8 33-1 48m22-48c12 21-9 29 0 45m24-49c13 16-9 28 2 39" stroke="#8c6ab0" stroke-width="10" fill="none"/><path d="M67 104c-11 16 9 24-2 39m23-37c-9 21 8 33-1 48m22-48c12 21-9 29 0 45m24-49c13 16-9 28 2 39" stroke="#c8adeb" stroke-width="5" fill="none"/><path d="M44 96c0-36 23-62 55-62s57 27 57 62c0 15-14 12-21 7-9 10-19 9-27 2-10 8-20 6-29-1-14 11-35 10-35-8z" fill="#c6ace8"/><path d="M58 72c6-15 15-22 24-25" fill="none" stroke="#e9ddfa" stroke-width="7"/><path d="M77 80l9 2m27 0 9-2"/>${cheeks(68,94,62)}<path d="M95 94q5 5 10 0" fill="none"/><path d="M154 40h8m-4-4v8M40 119h7m-3-4v8" stroke="#9c80bf" stroke-width="2"/>`,
@@ -35,6 +34,10 @@ export const icon = (name, className = '') => {
     refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
     up: '<path d="M12 20V4m-6 6 6-6 6 6"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/>',
+    hanger: '<path d="M10 6a2.2 2.2 0 1 1 3.5 1.8c-1 .7-1.5 1.1-1.5 2.2v1L3 16a1.5 1.5 0 0 0 .7 2.9h16.6A1.5 1.5 0 0 0 21 16l-9-5"/>',
+    pin: '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+    mail: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>',
   };
   return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.star}</svg>`;
 };

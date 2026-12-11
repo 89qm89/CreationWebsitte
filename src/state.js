@@ -1,3 +1,5 @@
+import { OUTFITS, OUTFIT_PRICE } from './chronicle.js';
+
 export const CREATURES = [
   { id: 'potato', name: '发呆土豆', en: 'DAYDREAM POTATO', type: '放空系', rarity: '普通', weight: 22, color: '#f6dda0', bg: '#f6f0df', line: '今天的计划：没有计划。', bio: '一颗把发呆练到满级的土豆。它相信，偶尔什么都不做，也是一件很了不起的事。', food: '黄油小饼干', habit: '在阳光里待机', talent: '把五分钟发呆延长成一下午' },
   { id: 'jelly', name: '摸鱼水母', en: 'OFF-DUTY JELLY', type: '松弛系', rarity: '普通', weight: 18, color: '#c6b1ed', bg: '#eee8f7', line: '随波逐流，也是一种方向。', bio: '一只永远不赶时间的水母。它没有骨头，也没有任何必须完成的 KPI。', food: '海盐软糖', habit: '在周一假装掉线', talent: '精准感知下午茶时间' },
@@ -10,68 +12,115 @@ export const CREATURES = [
 ];
 
 export const STORAGE_KEY = 'odd-little-club-v1';
+export const SIGN_IN_REWARD = 30;
 export const localDate = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const boundedInt = (n, fallback = 0) => Number.isFinite(n) ? Math.min(999999, Math.max(0, Math.floor(n))) : fallback;
-export const initialState = (date = localDate()) => ({ version: 1, joy: 80, draws: 0, sound: false, owned: { potato: { count: 1, nickname: '', feeds: 0, lastFed: 0 } }, daily: { date, draws: 0, feeds: 0, claimed: [] } });
 
-export function normalizeState(raw, date = localDate()) {
-  const next = initialState(date);
-  if (!raw || raw.version !== 1) return next;
+function newCompanion(id) {
+  const outfit = OUTFITS[id][0].id;
+  return { count: 1, nickname: '', feeds: 0, lastFed: 0, outfit, wardrobe: [outfit] };
+}
+
+export function initialState() {
+  return {
+    version: 2,
+    joy: 80,
+    draws: 0,
+    sound: false,
+    owned: { potato: newCompanion('potato') },
+    checkIn: { lastDate: null, total: 0 },
+  };
+}
+
+function validDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+export function normalizeState(raw) {
+  const next = initialState();
+  if (raw?.version !== 1 && raw?.version !== 2) return next;
   next.joy = boundedInt(raw.joy, 80);
   next.draws = boundedInt(raw.draws);
   next.sound = raw.sound === true;
+
   for (const creature of CREATURES) {
     const entry = raw.owned?.[creature.id];
     if (!entry || boundedInt(entry.count) === 0) continue;
-    next.owned[creature.id] = { count: boundedInt(entry.count), nickname: typeof entry.nickname === 'string' ? Array.from(entry.nickname).slice(0, 12).join('') : '', feeds: boundedInt(entry.feeds), lastFed: Number.isFinite(entry.lastFed) ? Math.max(0, entry.lastFed) : 0 };
+    const [included, special] = OUTFITS[creature.id];
+    const wardrobe = [included.id];
+    if (Array.isArray(entry.wardrobe) && entry.wardrobe.includes(special.id)) wardrobe.push(special.id);
+    next.owned[creature.id] = {
+      count: boundedInt(entry.count),
+      nickname: typeof entry.nickname === 'string' ? Array.from(entry.nickname).slice(0, 12).join('') : '',
+      feeds: boundedInt(entry.feeds),
+      lastFed: Number.isFinite(entry.lastFed) ? Math.max(0, entry.lastFed) : 0,
+      outfit: raw.version === 1 ? included.id : wardrobe.includes(entry.outfit) ? entry.outfit : null,
+      wardrobe,
+    };
   }
-  if (raw.daily?.date === date) {
-    next.daily = { date, draws: boundedInt(raw.daily.draws), feeds: boundedInt(raw.daily.feeds), claimed: Array.isArray(raw.daily.claimed) ? [...new Set(raw.daily.claimed.filter(id => ['gift', 'draw', 'feed', 'collect'].includes(id)))] : [] };
+
+  if (raw.version === 2 && validDate(raw.checkIn?.lastDate)) {
+    next.checkIn = { lastDate: raw.checkIn.lastDate, total: Math.max(1, boundedInt(raw.checkIn.total)) };
+  } else if (raw.version === 1 && validDate(raw.daily?.date) && Array.isArray(raw.daily.claimed) && raw.daily.claimed.includes('gift')) {
+    // The old daily gift is the same 30 joy reward as signing in.
+    next.checkIn = { lastDate: raw.daily.date, total: 1 };
   }
+
   return next;
 }
 
-export function drawCreature(state, random = Math.random, date = localDate()) {
-  const next = normalizeState(state, date);
+export function drawCreature(state, random = Math.random) {
+  const next = normalizeState(state);
   const total = CREATURES.reduce((sum, creature) => sum + creature.weight, 0);
   let point = Math.min(0.999999, Math.max(0, random())) * total;
   const creature = CREATURES.find(item => (point -= item.weight) < 0) || CREATURES.at(-1);
-  const isNew = !next.owned[creature.id];
-  const entry = next.owned[creature.id] || { count: 0, nickname: '', feeds: 0, lastFed: 0 };
-  next.owned[creature.id] = { ...entry, count: entry.count + 1 };
-  next.draws += 1;
-  next.joy = Math.min(999999, next.joy + 10);
-  next.daily.draws += 1;
-  return { state: next, creature, isNew };
+  const entry = next.owned[creature.id];
+  next.owned[creature.id] = entry ? { ...entry, count: boundedInt(entry.count + 1) } : newCompanion(creature.id);
+  next.draws = boundedInt(next.draws + 1);
+  next.joy = boundedInt(next.joy + 10);
+  return { state: next, creature, isNew: !entry };
 }
 
-export function feedCreature(state, id, now = Date.now(), date = localDate()) {
-  const next = normalizeState(state, date);
+export function feedCreature(state, id, now = Date.now()) {
+  const next = normalizeState(state);
   const entry = next.owned[id];
   if (!entry) return { error: '还没遇见它呢，先去扭一扭吧。' };
   if (next.joy < 5) return { error: '快乐值不够啦，扭一次扭蛋就能获得 10 点。' };
   if (entry.lastFed && now - entry.lastFed < 6000) return { error: '小家伙还在嚼呢，等几秒再喂吧。' };
-  next.owned[id] = { ...entry, feeds: entry.feeds + 1, lastFed: now };
+  next.owned[id] = { ...entry, feeds: boundedInt(entry.feeds + 1), lastFed: now };
   next.joy -= 5;
-  next.daily.feeds += 1;
   return { state: next };
 }
 
-export function dailyTasks(state) {
-  return [
-    { id: 'draw', title: '给生活一点小惊喜', text: '扭一次扭蛋', progress: state.daily.draws, target: 1, reward: 10 },
-    { id: 'feed', title: '好朋友，一起吃点', text: '投喂一只小家伙', progress: state.daily.feeds, target: 1, reward: 15 },
-    { id: 'collect', title: '认识一些新朋友', text: '累计收集 3 种小家伙', progress: Object.keys(state.owned).length, target: 3, reward: 20 },
-  ];
+export function signIn(state, date = localDate()) {
+  const next = normalizeState(state);
+  if (next.checkIn.lastDate && next.checkIn.lastDate >= date) return { state: next, reward: 0 };
+
+  next.checkIn = { lastDate: date, total: boundedInt(next.checkIn.total + 1) };
+  const balance = boundedInt(next.joy + SIGN_IN_REWARD);
+  const reward = balance - next.joy;
+  next.joy = balance;
+  return { state: next, reward };
 }
 
-export function claimReward(state, id, date = localDate()) {
-  const next = normalizeState(state, date);
-  if (next.daily.claimed.includes(id)) return { error: '今天已经领过啦，明天再来吧。' };
-  const task = dailyTasks(next).find(item => item.id === id);
-  if (id !== 'gift' && (!task || task.progress < task.target)) return { error: '再完成一点点，就能领取啦。' };
-  next.daily.claimed.push(id);
-  const reward = id === 'gift' ? 30 : task.reward;
-  next.joy = Math.min(999999, next.joy + reward);
-  return { state: next, reward };
+export function equipOutfit(state, creatureId, outfitId, purchase = false) {
+  const next = normalizeState(state);
+  const entry = next.owned[creatureId];
+  if (!entry) return { error: '结识这位小伙伴后，就能为它保存造型。' };
+  if (outfitId === null) {
+    entry.outfit = null;
+    return { state: next };
+  }
+
+  const outfit = OUTFITS[creatureId].find(item => item.id === outfitId);
+  if (!outfit) return { error: '这套服装不在这位小伙伴的衣橱里。' };
+  if (!entry.wardrobe.includes(outfitId)) {
+    if (!purchase) return { error: '先解锁这套服装，就能保存造型。' };
+    if (next.joy < OUTFIT_PRICE) return { error: `解锁需要 ${OUTFIT_PRICE} 快乐，签到和扭蛋都能获得快乐。` };
+    next.joy -= OUTFIT_PRICE;
+    entry.wardrobe.push(outfitId);
+  }
+
+  entry.outfit = outfitId;
+  return { state: next, outfit };
 }

@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, dirname, sep } from 'node:path';
 
@@ -18,16 +18,24 @@ async function readAsset(url) {
   return readFile(path, 'utf8');
 }
 
-const script = await readAsset(scripts[0][1]);
+const scriptUrl = scripts[0][1];
+const script = await readAsset(scriptUrl);
 const css = await readAsset(styles[0][1]);
 const favicon = await readFile(resolve(root, 'public/favicon.svg'), 'utf8');
+const imageDirectory = dirname(resolve(dist, scriptUrl.replace(/^\//, '')));
+const images = (await readdir(imageDirectory)).filter(name => name.endsWith('.webp'));
+const embeddedImages = await Promise.all(images.map(async name => {
+  const data = await readFile(resolve(imageDirectory, name));
+  return [name, `data:image/webp;base64,${data.toString('base64')}`];
+}));
+const offlineScript = embeddedImages.reduce((source, [name, data]) => source.replaceAll(name, data), script);
 
 // Inline modules run from file:// too, as long as they have no external imports.
 // Keep script parsing safe if future copy contains an HTML closing tag.
 html = html.replace(scripts[0][0], '');
-html = html.replace(styles[0][0], `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`);
+html = html.replace(styles[0][0], () => `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`);
 html = html.replace(/href="\.?\/favicon\.svg"/, `href="data:image/svg+xml,${encodeURIComponent(favicon)}"`);
-html = html.replace('</body>', `<script type="module">${script.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`);
+html = html.replace('</body>', () => `<script type="module">${offlineScript.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`);
 
 if (/<(?:script|link)\b[^>]*(?:src|href)="\//i.test(html)) {
   throw new Error('The offline page still references an external asset.');
