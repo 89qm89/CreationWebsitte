@@ -14,14 +14,39 @@ function inBounds(x, z, rect, extra = 0) {
 }
 
 // A small player radius keeps the camera out of railings, counters and walls.
-function canWalk(x, z, scene) {
+export function canWalk(x, z, scene) {
   if (scene.obstacles.some(rect => inBounds(x, z, rect, RADIUS))) return false;
   return [[-RADIUS, 0], [RADIUS, 0], [0, -RADIUS], [0, RADIUS]].every(([dx, dz]) =>
     scene.walkable.some(rect => inBounds(x + dx, z + dz, rect)),
   );
 }
 
-export function mountDistrict(view, id, onFallback, stone) {
+const AREA_ART = {
+  clock: ['sunset', 'pavers', 'mosaic', 'grass', 'post', 'villa', 'store', 'roof'],
+  tide: ['night', 'timber', 'lighthouse', 'tram-front', 'tram-side', 'store', 'villa', 'roof'],
+  lantern: ['sunset', 'pavers', 'mosaic', 'awning', 'cupboard', 'market', 'villa', 'cafe', 'store', 'roof'],
+  garden: ['day', 'pavers', 'mosaic', 'grass', 'glass'],
+};
+
+export function districtTextures(id) {
+  return ['masonry', 'canopy', 'vine', 'flowers', 'fern', ...AREA_ART[id]];
+}
+
+// Fetch only the selected district. Keep GPU allocations inside the lifetime of its renderer.
+export async function loadDistrictArt(id, asset, residents) {
+  const names = districtTextures(id);
+  const files = names.map(name => [name, 'world-' + name + '.webp']);
+  files.push(...residents.map(({ file }, i) => ['resident' + i, file]));
+  const images = await Promise.all(files.map(async ([name, file]) => {
+    const image = new Image();
+    image.src = asset(file);
+    await image.decode();
+    return [name, image];
+  }));
+  return { images: Object.fromEntries(images), residents };
+}
+
+export function mountDistrict(view, id, onFallback, art) {
   const viewport = view.querySelector('.district-viewport');
   const canvas = view.querySelector('.district-canvas');
   const context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'low-power' });
@@ -37,7 +62,7 @@ export function mountDistrict(view, id, onFallback, stone) {
 
   let world;
   try {
-    world = createDistrict(id, coarse ? 768 : 1536, stone);
+    world = createDistrict(id, coarse ? 1024 : 2048, art.images);
   } catch (error) {
     renderer.dispose();
     renderer.forceContextLoss();
@@ -75,8 +100,71 @@ export function mountDistrict(view, id, onFallback, stone) {
     queueDraw();
   }
 
+  const panel = view.querySelector('.district-panel');
+  const expand = view.querySelector('.district-expand');
+  const talk = view.querySelector('.district-talk');
+  const letter = view.querySelector('.district-letter');
+  const [closeLetter, previousChapter, nextChapter] = letter.querySelectorAll('button');
+  let chapter = 0;
+  let nearby = -1;
+
+  function setWide(wide) {
+    view.classList.toggle('district-wide', wide);
+    panel.inert = wide;
+    expand.setAttribute('aria-expanded', String(!wide));
+    expand.querySelector('span').textContent = wide ? '地图与来信' : '收起地图';
+    viewport.focus({ preventScroll: true });
+  }
+
+  listen(expand, 'click', () => setWide(!view.classList.contains('district-wide')));
+
+  function showChapter(index) {
+    const { chapters, name } = art.residents[nearby];
+    chapter = index;
+    letter.querySelector('#letter-sender').textContent = name + '的来信';
+    letter.querySelector('.chapter h3').textContent = chapters[index].title;
+    letter.querySelector('.chapter p').textContent = chapters[index].text;
+    letter.querySelector('nav span').textContent = (index + 1) + ' / ' + chapters.length;
+    previousChapter.disabled = !index;
+    nextChapter.disabled = index === chapters.length - 1;
+    letter.scrollTop = 0;
+  }
+
+  listen(previousChapter, 'click', () => showChapter(chapter - 1));
+  listen(nextChapter, 'click', () => showChapter(chapter + 1));
+  listen(talk, 'click', () => {
+    if (nearby < 0 || letter.open) return;
+    clearControls();
+    showChapter(0);
+    letter.showModal();
+  });
+  listen(closeLetter, 'click', () => letter.close());
+  listen(letter, 'close', () => {
+    viewport.focus({ preventScroll: true });
+    refreshView();
+  });
+
+  function updateVisitors() {
+    let next = -1;
+    let range = 3.55;
+    world.visitors.forEach(({ position }, i) => {
+      const dx = position.x - x, dz = position.z - z;
+      const distance = Math.hypot(dx, dz);
+      if (distance >= range || (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) < .72 * distance) return;
+      next = i;
+      range = distance;
+    });
+    if (nearby === next) return;
+    nearby = next;
+    talk.hidden = nearby < 0;
+    if (nearby >= 0) talk.querySelector('span').textContent = '读' + art.residents[nearby].name + '的信';
+  }
+
   function jump(position) {
-    [x, z, yaw, pitch = .08] = position;
+    const portrait = matchMedia('(orientation: portrait)').matches;
+    const entry = portrait && position === world.spawn ? world.portraitSpawn : null;
+    [x, z, yaw, pitch = .08] = entry || position;
+    updateVisitors();
     refreshView();
   }
 
@@ -96,7 +184,7 @@ export function mountDistrict(view, id, onFallback, stone) {
 
   function render(time) {
     frame = undefined;
-    if (dead || document.hidden) return;
+    if (dead || document.hidden || letter.open) return;
     const seconds = previousTime ? clamp((time - previousTime) / 1000, 0, .053) : .016;
     previousTime = time;
     const input = new Set([...keys].map(key => KEY_MOVES[key]).concat([...pointers.values()]));
@@ -115,12 +203,18 @@ export function mountDistrict(view, id, onFallback, stone) {
       waterTime += idleTime;
       idleTime = 0;
       world.animate(waterTime);
+      for (const sprite of world.visitors) {
+        const base = sprite.userData.ground;
+        const phase = Math.sin(waterTime * 2.18 + sprite.position.x);
+        sprite.position.y = base + (base > .12 ? .061 * phase : .012 * (phase + 1));
+      }
       needsDraw = true;
     }
     if (needsDraw) {
       camera.position.set(x, 1.73, z);
       direction.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
       camera.lookAt(direction.add(camera.position));
+      updateVisitors();
       renderer.render(world.scene, camera);
       needsDraw = false;
     }
@@ -159,6 +253,12 @@ export function mountDistrict(view, id, onFallback, stone) {
   });
   listen(view, 'focusout', event => { if (!view.contains(event.relatedTarget)) clearControls(); });
   listen(view, 'keydown', event => {
+    if (letter.open) return;
+    if (event.code === 'KeyE' && nearby >= 0 && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      talk.click();
+      return;
+    }
     if (!KEY_MOVES[event.code] || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.closest('button, a') && event.target.closest('.district-panel')) return;
     event.preventDefault();
@@ -209,9 +309,10 @@ export function mountDistrict(view, id, onFallback, stone) {
 
   for (const button of view.querySelectorAll('[data-viewpoint]')) {
     listen(button, 'click', () => {
-      const next = button.dataset.viewpoint;
-      if (next === 'start') jump(world.spawn);
-      else jump(world.viewpoints[Number(next)]);
+      const place = button.dataset.viewpoint;
+      if (smallScreen.matches) setWide(true);
+      if (place === 'start') jump(world.spawn);
+      else jump(world.viewpoints[Number(place)]);
       viewport.focus({ preventScroll: true });
     });
   }
@@ -224,6 +325,8 @@ export function mountDistrict(view, id, onFallback, stone) {
   function destroy(loseContext = true) {
     if (dead) return;
     dead = true;
+    if (letter.open) letter.close();
+    panel.inert = false;
     controls.abort();
     observer.disconnect();
     if (frame !== undefined) cancelAnimationFrame(frame);
@@ -232,6 +335,7 @@ export function mountDistrict(view, id, onFallback, stone) {
     if (loseContext) renderer.forceContextLoss();
   }
 
+  setWide(smallScreen.matches);
   jump(world.spawn);
   measure();
   if (frame !== undefined) cancelAnimationFrame(frame);

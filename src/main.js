@@ -511,11 +511,18 @@ async function openDistrict(id) {
       <canvas class="district-canvas" aria-hidden="true"></canvas>
       <div class="district-loading" role="status">正在打开街区…</div>
       <div class="district-position" aria-hidden="true">${icon('compass')} ${district.name}</div>
+      <button class="district-expand" aria-expanded="true" aria-controls="district-info">${icon('compass')} <span>收起地图</span></button>
+      <dialog class="district-letter" aria-labelledby="letter-sender">
+        <div><h3 id="letter-sender"></h3><button aria-label="收起信件">${icon('close')}</button></div>
+        <article class="chapter"><h3></h3><p></p></article>
+        <nav aria-label="章节"><button>上一章</button><span></span><button>下一章</button></nav>
+      </dialog>
+      <button hidden class="district-talk">${icon('mail')} <span></span><kbd>E</kbd></button>
       <div class="district-dpad" role="group" aria-label="场景移动">
         ${controls.map(([move, label, symbol]) => `<button data-move="${move}" aria-label="${label}">${icon(symbol)}</button>`).join('')}
       </div>
     </div>
-    <div class="district-panel">
+    <div class="district-panel" id="district-info">
       <h2 id="modal-title">${district.name}</h2><p class="district-description">${district.detail}</p>
       <div class="district-navigation">
         <h3>去哪里</h3>
@@ -529,28 +536,35 @@ async function openDistrict(id) {
         ${residentArt(resident, CHRONICLE[resident].outfits[0].id, '', 'eager')}
         <span><strong>${byId[resident].name}</strong><small>${CHRONICLE[resident].title}</small></span>${icon('arrow')}
       </button>`).join('')}</div>
-      <p id="district-guide"><span class="district-desktop-guide">按 WASD 移动 · 拖动画面环顾</span><span class="district-mobile-guide">按住箭头移动 · 拖动画面环顾</span></p>
+      <p id="district-guide"><span class="district-desktop-guide">WASD 移动 · 拖动环顾 · 靠近居民按 E 读信</span><span class="district-mobile-guide">按住箭头移动 · 拖动环顾 · 靠近居民读信</span></p>
       <p class="district-fallback-message" hidden>当前浏览器无法显示 3D，可以继续阅读来信。</p>
     </div>
   </div>`, 'district-explorer-dialog', route, '.district-viewport');
   const view = $('#modal .district-explorer');
   const fallback = () => {
     if (modalView !== route) return;
+    view.classList.remove('district-wide');
     view.dataset.render = 'fallback';
     view.querySelector('.district-fallback-message').hidden = false;
     districtScene = undefined;
   };
   try {
-    const stone = new Image();
-    stone.src = asset('district-limestone.webp');
-    const [{ mountDistrict }, stoneImage] = await Promise.all([
-      import('./district-explorer.js'),
-      stone.decode().then(() => stone, () => undefined),
-    ]);
+    const { mountDistrict, loadDistrictArt } = await import('./district-explorer.js');
+    if (modalView !== route) return;
+    const residents = district.residents.map(resident => {
+      const entry = state.owned[resident];
+      const outfits = CHRONICLE[resident].outfits;
+      const outfit = entry ? outfits.find(item => item.id === entry.outfit) : outfits[0];
+      return { name: entry?.nickname || byId[resident].name, chapters: CHRONICLE[resident].chapters, file: outfit?.image || resident + '-base.webp' };
+    });
+    const art = await loadDistrictArt(id, asset, residents);
     if (modalView !== route || !view.isConnected) return;
-    districtScene = mountDistrict(view, id, fallback, stoneImage);
+    districtScene = mountDistrict(view, id, fallback, art);
     if (!districtScene) fallback();
-  } catch { fallback(); }
+  } catch (error) {
+    console.warn('街区加载失败', error);
+    fallback();
+  }
 }
 
 function openPrologue() {
@@ -566,7 +580,7 @@ function openHelp() {
     <ul>
       <li>点击扭蛋机免费抽取，每次获得 10 快乐。横向拖动可以自由转动，也可以点「转一圈」看完整的 360°。</li>
       <li>点进角色图鉴就能读故事、预览服装。结识伙伴时会收到第一套专属服装。</li>
-      <li>在「奇物镇」选一个街区，进入后可以走动、环顾，或直接前往景点。</li>
+      <li>在「奇物镇」选一个街区，进入后可以走动、环顾，或直接前往景点。靠近居民后点读信按钮，或按 E 键就能阅读来信。</li>
       <li>每天签到可领 ${SIGN_IN_REWARD} 快乐，用来投喂或解锁衣橱里的另一套衣服。</li>
     </ul>
     <p>收藏和造型会保存在当前浏览器。</p>

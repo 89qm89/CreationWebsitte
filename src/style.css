@@ -513,6 +513,37 @@ img { display: block; max-width: 100%; }
 .district-canvas:active { cursor: grabbing; }
 .district-loading, .district-position { position: absolute; display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 6px; background: #152139ed; color: #fff1ce; border: 1px solid #f5dda572; font-size: 13px; }
 .district-position { top: 14px; left: 14px; z-index: 1; }
+.district-letter {
+  width: min(410px, calc(100vw - 32px)); padding: 21px 24px 18px;
+  color: #4b302d; background: linear-gradient(133deg, #fff7dc, #f8dfbf);
+  border-radius: 10px; border: 2px solid #baa06c; box-shadow: inset 0 0 0 5px #fffaed, inset 0 0 0 6px #d4b380;
+}
+.district-letter::backdrop { background: #0d113369; backdrop-filter: blur(3px); }
+.district-letter :is(div, nav) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.district-letter h3 { color: #734537; font: 700 19px/1.4 var(--serif); margin: 0; }
+.district-letter .chapter { margin: 9px 0; padding-block: 15px; border-block: 1px solid #b68a5c78; }
+.district-letter .chapter h3 { font-size: 16px; }
+.district-letter p { color: #442e28; font-size: 15px; line-height: 1.9; }
+.district-letter button { font-size: 13px; min-height: 36px; color: #703f30; }
+.district-letter button:disabled { opacity: .4; }
+.district-letter button:focus-visible { outline-color: #91573c; }
+.district-letter nav { font-size: 12px; }
+.district-expand, .district-talk { display: none; }
+.district-explorer[data-render="3d"] :is(.district-expand, .district-talk:not([hidden])) {
+  position: absolute; z-index: 2; display: flex; gap: 7px; align-items: center;
+  min-height: 38px; padding: 7px 13px; color: #fff2cd; font-size: 13px;
+  background: #14223ad9; border-radius: 22px; border: 1px solid #ffdc93b5;
+  box-shadow: 0 5px 16px #110d2826; backdrop-filter: blur(9px);
+}
+.district-expand { top: 14px; right: 14px; }
+.district-expand .icon, .district-talk .icon { width: 17px; height: 17px; }
+.district-talk { right: 18px; max-width: calc(100% - 184px); bottom: 22px; }
+.district-talk kbd { border: 1px solid #dec398aa; border-radius: 4px; padding: 1px 5px; }
+.district-explorer[data-render="3d"] :is(.district-talk,.district-expand):hover { background: #4d4551; }
+.district-wide .district-panel { display: none; }
+.district-wide .district-viewport { grid-column: 1 / -1; height: min(91dvh, 1050px); }
+.district-wide .district-expand { right: 64px; }
+.district-talk span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .district-position .icon { width: 16px; height: 16px; }
 .district-loading { inset: auto auto 15px 13px; }
 .district-navigation, .district-dpad, #district-guide { display: none; }
@@ -684,6 +715,11 @@ img { display: block; max-width: 100%; }
   .district-panel h3 { margin-top: 10px; }
   .district-viewpoints { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .district-viewpoints button { min-height: 35px; font-size: 11px; }
+  .district-expand { top: 8px; right: 53px; }
+  .district-wide .district-expand { right: 53px; }
+  .district-explorer .district-expand .icon, .district-talk kbd { display: none; }
+  .district-talk { right: 8px; bottom: 101px; max-width: calc(100% - 22px); }
+  .district-wide .district-viewport { height: calc(100dvh - 26px); }
   .district-position { top: 8px; left: 8px; }
   .district-explorer-dialog .modal-close { top: 8px; right: 8px; }
   .district-explorer[data-render='3d'] .district-dpad { grid-template: repeat(2, 44px) / repeat(3, 44px); bottom: 9px; left: 9px; }

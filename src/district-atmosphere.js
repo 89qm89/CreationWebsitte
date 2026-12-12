@@ -2,89 +2,45 @@ import * as THREE from 'three';
 
 const PI = Math.PI;
 
-function skyMesh(setup) {
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(174, 30, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false,
+// Map the horizon in camera direction only. The far skyline stays still as the player walks.
+// Mirror the landscape on the return half turn. The night and sunset skies
+// reuse only the unlit part there so the sun and moon appear once per orbit.
+export function addAtmosphere(scene, setup, map) {
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.ShaderMaterial({
     uniforms: {
-      horizon: { value: new THREE.Color(setup.horizon) },
-      low: { value: new THREE.Color(setup.low) },
-      high: { value: new THREE.Color(setup.sky) },
-      sunColor: { value: new THREE.Color(setup.light) },
-      sunDirection: { value: new THREE.Vector3(...setup.sun).normalize() },
+      panorama: { value: map }, offset: { value: new THREE.Vector2(...setup.offset) },
+      lightDisc: { value: setup.disc || 0 },
+      tint: { value: new THREE.Color(setup.tint || '#ffffff') },
     },
-    vertexShader: `varying vec3 world;
-      void main() { world = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `uniform vec3 horizon; uniform vec3 low; uniform vec3 high; uniform vec3 sunColor; uniform vec3 sunDirection;
-      varying vec3 world;
-      float grain(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-      float noise(vec2 p) {
-        vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
-        return mix(mix(grain(i),grain(i+vec2(1,0)),f.x),mix(grain(i+vec2(0,1)),grain(i+vec2(1,1)),f.x),f.y);
-      }
+    side: THREE.BackSide, depthWrite: false,
+    vertexShader: `varying vec3 ray;
       void main() {
-        vec3 direction = normalize(world - cameraPosition);
-        float up = direction.y;
-        float shade = smoothstep(-.035, .69, up);
-        vec3 color = mix(horizon, mix(low, high, pow(shade, .62)), smoothstep(-.13,.16,up));
-        float facing = max(dot(direction, sunDirection),0.0);
-        color += sunColor * (pow(facing,12.0)*.095 + pow(facing,160.0)*.22);
-        if (up > .018) {
-          vec2 flow = direction.xz / (up + .22) * vec2(3.5, 4.8);
-          float cover = .54*noise(flow) + .25*noise(flow*2.05+7.3) + .13*noise(flow*4.1-5.2) + .08*noise(flow*8.2);
-          float cloud = smoothstep(.48,.72,cover) * smoothstep(.02,.18,up);
-          vec3 lit = mix(mix(high, low, .33), mix(sunColor, vec3(.96), .34), smoothstep(.40,.72,cover + .18*facing));
-          color = mix(color, lit, cloud*.92);
+        ray = position;
+        vec4 projected = projectionMatrix * vec4(mat3(viewMatrix) * ray, 1.0);
+        gl_Position = projected.xyww;
+      }`,
+    fragmentShader: `varying vec3 ray; uniform sampler2D panorama; uniform vec2 offset; uniform vec3 tint;
+      uniform float lightDisc;
+      void main() {
+        vec3 dir = normalize(ray);
+        float az = atan(dir.x,-dir.z);
+        float u = mod(az * .31830989 + offset.x, 2.);
+        vec2 coord = vec2(1.0 - abs(u - 1.0), asin(dir.y)*.896 + offset.y);
+        vec3 sky = texture2D(panorama,coord).rgb;
+        if (u>1. && lightDisc>0.) {
+          float fade = 1. - smoothstep(.068,.139,abs(coord.x-lightDisc));
+          float height = smoothstep(.24,.41,coord.y);
+          sky = mix(sky,texture2D(panorama,vec2(coord.x+.32,coord.y)).rgb,fade * height);
         }
-        color += (grain(gl_FragCoord.xy) - .5) * .004;
-        gl_FragColor = vec4(color,1.0);
+        vec3 zenith = texture2D(panorama, vec2(.67,.982)).rgb;
+        sky = mix(sky, zenith, smoothstep(.86, 1.31, coord.y));
+        gl_FragColor = vec4(sky * tint, 1.0);
         #include <colorspace_fragment>
       }`,
   }));
-  sky.renderOrder = -2;
-  return sky;
-}
-
-function hillsMesh(random, color, fogColor, radius, bottom, meanHeight) {
-  const segments = 112;
-  const elevation = Array.from({ length: segments }, (_, index) => {
-    const a = index / segments * PI * 2;
-    const range = Math.sin(a * 3 + .7) * .23 + Math.sin(a * 5 - .87) * .23 + Math.sin(a * 11 + 2.3) * .15;
-    return meanHeight * (.80 + range + random() * .18);
-  });
-  const positions = [];
-  const colors = [];
-  const indices = [];
-  const topColor = new THREE.Color(color);
-  const haze = new THREE.Color(fogColor);
-  const levels = [0, .44, .76, 1];
-  for (let i = 0; i <= segments; i++) {
-    const angle = i / segments * PI * 2;
-    const peak = elevation[i % segments];
-    levels.forEach((portion, row) => {
-      const spread = radius + portion * 10 + Math.sin(angle * 14.0) * portion * 2.3;
-      const height = row === 0 ? bottom : bottom + peak * portion;
-      positions.push(Math.cos(angle) * spread, height, Math.sin(angle) * spread);
-      const side = .24 + .23 * Math.sin(angle * 8.0 + row * .77) + .15 * portion;
-      const shade = topColor.clone().lerp(haze, Math.max(0, side));
-      colors.push(shade.r, shade.g, shade.b);
-      if (i > 0 && row > 0) {
-        const current = i * levels.length + row;
-        const back = current - levels.length;
-        indices.push(back - 1, current, current - 1, back - 1, back, current);
-      }
-    });
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setIndex(indices);
-  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }));
-}
-
-export function addAtmosphere(scene, setup, random) {
-  scene.add(skyMesh(setup));
-  scene.add(hillsMesh(random, setup.ridge[0], setup.horizon, setup.ridgeDistance + 30, -4, setup.ridgeHeight * 1.54));
-  scene.add(hillsMesh(random, setup.ridge[1], setup.horizon, setup.ridgeDistance, -3, setup.ridgeHeight));
+  sky.frustumCulled = false;
+  sky.renderOrder = 1;
+  scene.add(sky);
 }
 
 function points(positions, type, color) {
